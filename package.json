@@ -1,9 +1,9 @@
 {
   "name": "2slides-mcp",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "main": "index.js",
   "type": "module",
-  "description": "MCP server exposing 2slides.com tools (slides generate, jobs get, themes search)",
+  "description": "MCP server for 2slides.com: generate slides (Fast PPT, Nano Banana), narration, export, themes, jobs, and Slide References",
   "keywords": [
     "mcp",
     "modelcontextprotocol",

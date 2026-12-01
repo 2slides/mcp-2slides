@@ -3,8 +3,9 @@
 ![2slides](https://2slides.com/images/og_2slides.webp)
 
 Expose [2slides.com](https://2slides.com) tools to MCP clients: generate PowerPoint decks
-and custom-designed slides, add AI voice narration, and get the finished files back as
-download links.
+and custom-designed slides, add AI voice narration, get the finished files back as
+download links, and look up how real published decks structure each slide (Slide References)
+so generated decks don't look like generic AI slides.
 
 ### Get Your API Key
 Before connecting, get an API key from [2slides.com/api](https://2slides.com/api).
@@ -12,7 +13,7 @@ Before connecting, get an API key from [2slides.com/api](https://2slides.com/api
 ### Connect
 
 2slides runs a hosted **Streamable HTTP** MCP endpoint, and also ships this **stdio**
-package. Both expose the same 7 tools against the same account and the same credits.
+package. Both expose the same 10 tools against the same account and the same credits.
 
 |                | Streamable HTTP                     | stdio (this package)                  |
 | -------------- | ----------------------------------- | ------------------------------------- |
@@ -94,7 +95,7 @@ Generate a PowerPoint presentation using a pre-built theme (Fast PPT). Use `them
   - `themeId` (string, required) — theme ID from `themes_search`
   - `responseLanguage` (string, optional, default: `Auto`) — output language; supported values: `Auto`, `English`, `Spanish`, `Arabic`, `Portuguese`, `Indonesian`, `Japanese`, `Russian`, `Hindi`, `French`, `German`, `Greek`, `Vietnamese`, `Turkish`, `Thai`, `Polish`, `Italian`, `Korean`, `Simplified Chinese`, `Traditional Chinese`
   - `mode` (optional, default: `sync`) — `sync` returns `downloadUrl` immediately; `async` returns a `jobId` to poll with `jobs_get`
-- **Credits:** 1 per page
+- **Credits:** 10 per page
 - **Example:**
   ```json
   {
@@ -251,6 +252,48 @@ Export slide pages and audio narration as a ZIP file. The job must be completed 
 
 ---
 
+#### Slide References (Pro subscription, 0 credits)
+
+20,000+ real slides from 500+ published decks (earnings results, investor days, research and
+consulting reports), each labelled with slide type, narrative role, layout pattern and chart
+types, checked by two models and reviewed by eye. Use them for **structure and layout only**;
+write your own content. Overview: [2slides.com/slide-references](https://2slides.com/slide-references)
+
+These three tools need an active 2Slides **Pro subscription** and never charge credits. Without
+one, they return an error (`SUBSCRIPTION_REQUIRED`) with the link
+[2slides.com/pricing](https://2slides.com/pricing).
+
+#### `slide_references_search` (GET /api/v1/slide-references/search)
+Search reviewed reference slides. At most two slides per deck.
+
+- **Args (all optional):**
+  - `slideType` — e.g. `cover`, `agenda`, `kpi_cards`, `hero_stat`, `trend_chart`, `comparison_chart`, `waterfall_bridge`, `mix_breakdown`, `financial_table`, `guidance_outlook`, `timeline_roadmap`, `process_flow`, `case_study` (33 types; an unknown value returns the full list)
+  - `narrativeRole` — `opening`, `overview`, `results`, `drivers`, `strategy`, `outlook`, `evidence`, `governance_risk`, `appendix`, `closing`
+  - `deckType` — `earnings_results`, `investor_day_strategy`, `company_overview`, `sustainability_esg`, `research_report`, `consulting_thought_leadership`, `product_pitch`
+  - `chartType` — `bar`, `stacked_bar`, `line`, `area`, `pie_donut`, `waterfall`, `scatter_bubble`, `map`, `gauge_progress`, `table`, `icon_infographic`
+  - `layoutPattern` — `centered`, `full_bleed_image`, `title_single_visual`, `two_column`, `three_column`, `grid_4plus`, `top_bottom_split`, `sidebar_main`, `dense_table`, `freeform`
+  - `query` — free text, e.g. `"revenue bridge"`
+  - `limit` — 1-20, default 8
+- **Example:**
+  ```json
+  { "slideType": "waterfall_bridge", "deckType": "earnings_results", "query": "revenue bridge" }
+  ```
+
+#### `deck_structure_get` (GET /api/v1/slide-references/decks/{slug})
+Sections (name, role, page range) and every page's slide type, role, layout, chart types and caption for one reference deck. Use it to plan the order of a similar deck.
+
+- **Args:** `deckSlug` (string, required) — `deck.slug` from a search result
+
+#### `slide_reference_get` (GET /api/v1/slide-references/decks/{slug}/pages/{page})
+One reference slide in detail: title, layout description, key visual elements, slide type definition, chart types, and the layout spec measured from the deck's PPTX (element boxes 0..1, font sizes in pt, colours, type scale, palette). Returns the slide image as an image content block.
+
+- **Args:**
+  - `deckSlug` (string, required)
+  - `page` (number, required, 1-based)
+  - `includeImage` (boolean, optional, default `true`) — set `false` to save context
+
+---
+
 ### Typical Workflows
 
 **Fast PPT (theme-based PowerPoint):**
@@ -268,6 +311,12 @@ Export slide pages and audio narration as a ZIP file. The job must be completed 
 4. `jobs_get` → wait for narration to complete
 5. `slides_download_slides_pages_voices` → get ZIP download link
 
+**A deck that doesn't look AI-made (Pro):**
+1. `slide_references_search` → real slides for the hardest pages (KPI cards, bridges, guidance, tables)
+2. `deck_structure_get` → section order of a comparable real deck
+3. `slide_reference_get` → layout spec and image of the slide to emulate
+4. Generate with `slides_create_pdf_slides` (describe the structure in `designStyle`) or `slides_create_like_this` (`referenceImageUrl` = the reference's `previewImageUrl`)
+
 ---
 
 ### Troubleshooting (Claude Desktop)
@@ -281,5 +330,6 @@ tail -n 50 -f ~/Library/Logs/Claude/mcp*.log
 ### References
 - Build an MCP server (official docs): https://modelcontextprotocol.io/docs/develop/build-server
 - 2slides API docs: https://2slides.com/api
+- Slide References: https://2slides.com/slide-references
 - 2slides: https://2slides.com
 - 2slides Templates: https://2slides.com/templates

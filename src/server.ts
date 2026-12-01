@@ -18,7 +18,7 @@ if (!API_KEY) {
 }
 
 // Initialize MCP server
-const mcp = new McpServer({ name: '2slides-mcp', version: '0.2.5' });
+const mcp = new McpServer({ name: '2slides-mcp', version: '0.3.0' });
 
 // Shared valid values
 const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const;
@@ -44,7 +44,7 @@ const GenerateArgs = {
 
 mcp.tool(
   'slides_generate',
-  "Generate a PowerPoint presentation using pre-built themes (Fast PPT). Use themes_search first to get a themeId. mode='sync' (default) returns downloadUrl immediately; mode='async' returns a jobId to poll with jobs_get. responseLanguage defaults to 'Auto' (auto-detect); supported values: Auto, English, Spanish, Arabic, Portuguese, Indonesian, Japanese, Russian, Hindi, French, German, Greek, Vietnamese, Turkish, Thai, Polish, Italian, Korean, Simplified Chinese, Traditional Chinese. Credits: 1 per page.",
+  "Generate a PowerPoint presentation using pre-built themes (Fast PPT). Use themes_search first to get a themeId. mode='sync' (default) returns downloadUrl immediately; mode='async' returns a jobId to poll with jobs_get. responseLanguage defaults to 'Auto' (auto-detect); supported values: Auto, English, Spanish, Arabic, Portuguese, Indonesian, Japanese, Russian, Hindi, French, German, Greek, Vietnamese, Turkish, Thai, Polish, Italian, Korean, Simplified Chinese, Traditional Chinese. Credits: 10 per page.",
   GenerateArgs,
   async (args: any, _extra: any) => {
     const { themeId, userInput, responseLanguage, mode = 'sync' } = args as z.infer<z.ZodObject<typeof GenerateArgs>>;
@@ -344,6 +344,115 @@ mcp.tool(
       };
     }
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+  }
+);
+
+// ── Slide References ───────────────────────────────────────────────────────────
+// Real, reviewed slides from published decks as structure references. Same three
+// tools as the hosted server (https://2slides.com/api/mcp), backed by the REST API
+// /api/v1/slide-references/*. Requires an active 2Slides Pro subscription; no credits
+// are charged. Filter values are listed in the descriptions but accepted as free
+// strings, so an older install keeps working when the taxonomy grows (the API
+// answers an unknown value with the full list).
+const SLIDE_TYPES = 'cover, agenda, section_divider, disclaimer, executive_summary, company_snapshot, kpi_cards, hero_stat, trend_chart, comparison_chart, waterfall_bridge, mix_breakdown, chart_dashboard, financial_table, reconciliation_table, data_table, guidance_outlook, strategy_pillars, framework_diagram, process_flow, timeline_roadmap, progress_update, market_landscape, portfolio_overview, geographic_map, org_structure, product_showcase, case_study, team_people, quote_statement, image_with_text, text_heavy, closing';
+const NARRATIVE_ROLES = 'opening, overview, results, drivers, strategy, outlook, evidence, governance_risk, appendix, closing';
+const DECK_TYPES = 'earnings_results, investor_day_strategy, company_overview, sustainability_esg, research_report, consulting_thought_leadership, product_pitch';
+const CHART_TYPES = 'bar, stacked_bar, line, area, pie_donut, waterfall, scatter_bubble, map, gauge_progress, table, icon_infographic';
+const LAYOUT_PATTERNS = 'centered, full_bleed_image, title_single_visual, two_column, three_column, grid_4plus, top_bottom_split, sidebar_main, dense_table, freeform';
+const SUBSCRIPTION_NOTE = 'Requires an active 2Slides Pro subscription (no credits charged); without one the call returns a SUBSCRIPTION_REQUIRED error with the link https://2slides.com/pricing — tell the user to subscribe, then call again with the same API key.';
+
+async function slideReferencesGet(path: string, params: Record<string, string | number | undefined> = {}) {
+  const search = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') search.set(k, String(v));
+  const qs = search.toString();
+  const res = await fetch(`${API_BASE_URL}/api/v1/slide-references${path}${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${API_KEY}` },
+  });
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = { success: false, error: `HTTP ${res.status}` };
+  }
+  return { ok: res.ok && body?.success !== false, body };
+}
+
+function slideReferencesError(body: any) {
+  // 403 SUBSCRIPTION_REQUIRED carries a ready-to-relay message and upgradeUrl.
+  const text = body?.code === 'SUBSCRIPTION_REQUIRED'
+    ? `${body.error}\nUpgrade: ${body.upgradeUrl || 'https://2slides.com/pricing'}`
+    : JSON.stringify(body, null, 2);
+  return { content: [{ type: 'text' as const, text }], isError: true };
+}
+
+const SlideReferencesSearchArgs = {
+  slideType: z.string().optional().describe(`Kind of slide: ${SLIDE_TYPES}.`),
+  narrativeRole: z.string().optional().describe(`Job the slide does in the story: ${NARRATIVE_ROLES}.`),
+  deckType: z.string().optional().describe(`Kind of deck the slide comes from: ${DECK_TYPES}.`),
+  chartType: z.string().optional().describe(`A chart or visual form the slide must contain: ${CHART_TYPES}.`),
+  layoutPattern: z.string().optional().describe(`Overall composition: ${LAYOUT_PATTERNS}.`),
+  query: z.string().optional().describe('Free text ranked against captions, titles, layout descriptions and deck names, e.g. "revenue bridge", "three big numbers", "timeline". Combine with slideType for best results.'),
+  limit: z.number().int().min(1).max(20).optional().describe('Maximum results (1-20), at most two slides per deck. Default 8.'),
+};
+
+mcp.tool(
+  'slide_references_search',
+  `Find real slides from published decks (earnings, investor days, research reports, consulting, ESG) to use as structure references before designing a slide or deck, so the result does not look like generic AI slides. Every result has been machine double-checked and visually reviewed. Filter by slideType, narrativeRole, deckType, chartType, layoutPattern and/or free text. Returns per slide: deck, page, title, slideType, narrativeRole, layoutPattern, chartTypes, a one-line caption of the reusable pattern, layoutDescription, layoutSummary (type scale in pt, palette, column starts, element counts) and previewImageUrl. ${SUBSCRIPTION_NOTE} Follow up with slide_reference_get for the full layout spec or deck_structure_get for how a whole deck is ordered. Use references for structure only: write your own content.`,
+  SlideReferencesSearchArgs,
+  async (args: any, _extra: any) => {
+    const a = args as z.infer<z.ZodObject<typeof SlideReferencesSearchArgs>>;
+    const { ok, body } = await slideReferencesGet('/search', {
+      slideType: a.slideType,
+      narrativeRole: a.narrativeRole,
+      deckType: a.deckType,
+      chartType: a.chartType,
+      layoutPattern: a.layoutPattern,
+      query: a.query,
+      limit: a.limit,
+    });
+    if (!ok) return slideReferencesError(body);
+    return { content: [{ type: 'text', text: JSON.stringify(body.data?.results ?? [], null, 2) }] };
+  }
+);
+
+const DeckStructureArgs = {
+  deckSlug: z.string().min(1).describe('Deck slug from slide_references_search (deck.slug).'),
+};
+
+mcp.tool(
+  'deck_structure_get',
+  `Get the narrative structure of one reviewed reference deck: deck type, its sections (name, role, page range) and every page's slideType, narrativeRole, layoutPattern, chartTypes and caption. Use it to plan the order and mix of slides for a similar deck. ${SUBSCRIPTION_NOTE} deckSlug comes from slide_references_search results.`,
+  DeckStructureArgs,
+  async (args: any, _extra: any) => {
+    const { deckSlug } = args as z.infer<z.ZodObject<typeof DeckStructureArgs>>;
+    const { ok, body } = await slideReferencesGet(`/decks/${encodeURIComponent(deckSlug)}`);
+    if (!ok) return slideReferencesError(body);
+    return { content: [{ type: 'text', text: JSON.stringify(body.data, null, 2) }] };
+  }
+);
+
+const SlideReferenceArgs = {
+  deckSlug: z.string().min(1).describe('Deck slug from slide_references_search (deck.slug).'),
+  page: z.number().int().min(1).describe('Page number within the deck (1-based).'),
+  includeImage: z.boolean().optional().describe('Also return the slide image as an image content block (default true). Set false to save context.'),
+};
+
+mcp.tool(
+  'slide_reference_get',
+  `Get everything known about one reference slide so you can design an original slide with the same structure: title, a description of its content and layout, key visual elements, slide type with its definition, narrative role, chart types, and layoutSpec — normalised (0..1) element boxes with kind, font size in pt and colours, plus type scale and palette, extracted from the deck's PPTX (null when the deck has none; charts are pictures there, so rely on layoutDescription and the image for chart form). Also returns the slide image itself (image content block) unless includeImage is false. ${SUBSCRIPTION_NOTE}`,
+  SlideReferenceArgs,
+  async (args: any, _extra: any) => {
+    const { deckSlug, page, includeImage = true } = args as z.infer<z.ZodObject<typeof SlideReferenceArgs>>;
+    const { ok, body } = await slideReferencesGet(
+      `/decks/${encodeURIComponent(deckSlug)}/pages/${page}`,
+      includeImage ? { includeImage: 'true' } : {}
+    );
+    if (!ok) return slideReferencesError(body);
+    const { image, ...ref } = body.data ?? {};
+    const content: any[] = [{ type: 'text', text: JSON.stringify(ref, null, 2) }];
+    if (includeImage && image?.data) content.push({ type: 'image', data: image.data, mimeType: image.mimeType || 'image/webp' });
+    return { content };
   }
 );
 

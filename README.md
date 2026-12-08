@@ -7,8 +7,16 @@ and custom-designed slides, add AI voice narration, get the finished files back 
 download links, and look up how real published decks structure each slide (Slide References)
 so generated decks don't look like generic AI slides.
 
-### Get Your API Key
-Before connecting, get an API key from [2slides.com/api](https://2slides.com/api).
+### Sign in or use an API key
+The hosted endpoint supports two ways to authenticate. Both reach the same tools on the
+same account and spend the same credits.
+
+- **Sign in (OAuth).** MCP clients that support OAuth, such as Claude, ChatGPT and Cursor,
+  need no key: add the endpoint, sign in to 2slides in the browser and approve. Connected
+  apps are listed, and can be disconnected, under
+  [2slides.com/api?tab=keys](https://2slides.com/api?tab=keys).
+- **API key.** For scripts, for clients without OAuth, and for the stdio package in this
+  repository. Create a key at [2slides.com/api](https://2slides.com/api?tab=keys).
 
 ### Connect
 
@@ -18,6 +26,7 @@ package. Both expose the same 10 tools against the same account and the same cre
 |                | Streamable HTTP                     | stdio (this package)                  |
 | -------------- | ----------------------------------- | ------------------------------------- |
 | Setup          | one command, nothing to install     | needs Node.js 18+, npx fetches the package |
+| Authentication | sign in (OAuth) or API key          | API key                               |
 | Updates        | server-side, always current         | re-downloaded on your machine         |
 | Runs in        | any remote-capable MCP client       | any client that can spawn a local process |
 
@@ -27,6 +36,47 @@ Anthropic's MCP docs call HTTP "the recommended option for connecting to remote 
 servers", and 2slides is a hosted service with no local files or processes to reach, so
 start here.
 
+##### Sign in (no API key)
+
+The endpoint is `https://2slides.com/api/mcp`. A client that supports OAuth discovers the
+rest by itself, opens 2slides in your browser, and connects once you approve.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http 2slides https://2slides.com/api/mcp
+```
+
+Then run `/mcp` inside Claude Code, pick `2slides` and sign in.
+
+**Project config** (`.mcp.json`, shared with your team; each person signs in as themselves)
+
+```json
+{
+  "mcpServers": {
+    "2slides": {
+      "type": "http",
+      "url": "https://2slides.com/api/mcp"
+    }
+  }
+}
+```
+
+**Claude Desktop / claude.ai**: add it as a custom connector at
+[claude.ai/customize/connectors](https://claude.ai/customize/connectors) with the URL
+`https://2slides.com/api/mcp`, then sign in when asked.
+
+For client authors: the server answers an unauthenticated request with `401` and a
+`WWW-Authenticate` header that points to
+`https://2slides.com/.well-known/oauth-protected-resource/api/mcp`. It supports the
+authorization code flow with PKCE (S256), Dynamic Client Registration and Client ID
+Metadata Documents. Access tokens last one hour and are refreshed with a rotating refresh
+token.
+
+##### With an API key
+
+Put the key in the URL, or send it as an `Authorization: Bearer` header.
+
 **Claude Code**
 
 ```bash
@@ -35,7 +85,7 @@ claude mcp add --transport http 2slides "https://2slides.com/api/mcp?apikey=YOUR
 
 Verify with `claude mcp list` — the server should report `✔ Connected`.
 
-**Project config** (`.mcp.json`, shared with your team)
+**Project config** (`.mcp.json`)
 
 ```json
 {
@@ -48,14 +98,11 @@ Verify with `claude mcp list` — the server should report `✔ Connected`.
 }
 ```
 
-**Claude Desktop / claude.ai**: add it as a custom connector at
-[claude.ai/customize/connectors](https://claude.ai/customize/connectors) with the same
-URL.
-
 #### Option 2 — stdio (local process)
 
 Use this when the client can only spawn local processes, when the machine has no direct
-route to 2slides.com, or when you want to pin and patch the server yourself.
+route to 2slides.com, or when you want to pin and patch the server yourself. The stdio
+package authenticates with an API key.
 
 **Claude Code**
 
@@ -257,7 +304,7 @@ Export slide pages and audio narration as a ZIP file. The job must be completed 
 20,000+ real slides from 500+ published decks (earnings results, investor days, research and
 consulting reports), each labelled with slide type, narrative role, layout pattern and chart
 types, checked by two models and reviewed by eye. Use them for **structure and layout only**;
-write your own content. Overview: [2slides.com/slide-references](https://2slides.com/slide-references)
+write your own content. Overview: [2slides.com/mcp/slide-references](https://2slides.com/mcp/slide-references)
 
 These three tools need an active 2Slides **Pro subscription** and never charge credits. Without
 one, they return an error (`SUBSCRIPTION_REQUIRED`) with the link
@@ -330,6 +377,6 @@ tail -n 50 -f ~/Library/Logs/Claude/mcp*.log
 ### References
 - Build an MCP server (official docs): https://modelcontextprotocol.io/docs/develop/build-server
 - 2slides API docs: https://2slides.com/api
-- Slide References: https://2slides.com/slide-references
+- Slide References: https://2slides.com/mcp/slide-references
 - 2slides: https://2slides.com
 - 2slides Templates: https://2slides.com/templates
